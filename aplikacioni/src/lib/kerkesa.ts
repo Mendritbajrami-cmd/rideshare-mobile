@@ -193,7 +193,8 @@ export async function pergjigjuKerkeses(
   shoferLogin: string,
   vendim: "pranuar" | "refuzuar"
 ): Promise<
-  { ok: true; tashme?: boolean; vende?: number } | { ok: false; arsyeja: string }
+  | { ok: true; tashme?: boolean; vende?: number; njoftim_id?: number | null }
+  | { ok: false; arsyeja: string }
 > {
   const sql = getSql();
   try {
@@ -214,36 +215,75 @@ export async function pergjigjuKerkeses(
     }
 
     if (vendim === "refuzuar") {
-      const r = await sql`
-        UPDATE kerkesa SET status = 'refuzuar', perditesuar_ne = NOW()
-        WHERE id = ${kerkesaId} AND status = 'ne_pritje'
-        RETURNING id
-      `;
-      if (r.length === 0) {
-        if (rows[0].status === "refuzuar") return { ok: true, tashme: true };
-        return { ok: false, arsyeja: "Kërkesa është trajtuar tashmë." };
+      // Refuzimi dhe njoftimi i udhëtarit ruhen në të njëjtin transaksion
+      // atomik. Marrësi merret nga vetë kërkesa, jo nga klijenti.
+      const [r] = await sql.transaction([
+        sql`
+          WITH kandidat AS (
+            SELECT k.id, k.udhetari_login
+            FROM kerkesa k
+            WHERE k.id = ${kerkesaId} AND k.status = 'ne_pritje'
+          ), refuzimi AS (
+            UPDATE kerkesa SET status = 'refuzuar', perditesuar_ne = NOW()
+            WHERE id IN (SELECT id FROM kandidat)
+            RETURNING id, udhetari_login
+          ), njoftim AS (
+            INSERT INTO njoftimet (kerkesa_id, marresi_login, lloji)
+            SELECT id, udhetari_login, 'refuzuar' FROM refuzimi
+            ON CONFLICT (kerkesa_id) DO NOTHING
+            RETURNING id AS njoftim_id
+          )
+          SELECT
+            (SELECT id FROM refuzimi) AS kerkesa_id,
+            (SELECT njoftim_id FROM njoftim) AS njoftim_id
+        `,
+      ]);
+      if (r.length > 0 && r[0].kerkesa_id != null) {
+        return {
+          ok: true,
+          njoftim_id:
+            r[0].njoftim_id == null ? null : Number(r[0].njoftim_id),
+        };
       }
-      return { ok: true };
+      if (rows[0].status === "refuzuar") return { ok: true, tashme: true };
+      return { ok: false, arsyeja: "Kërkesa është trajtuar tashmë." };
     }
 
-    // Pranimi dhe zbritja e vendeve bëhen në një deklaratë të vetme:
-    // vetëm një kërkesë në pritje me vende të lira pranohet, një herë.
-    const r = await sql`
-      WITH kandidat AS (
-        SELECT k.id, k.udhetimi_id, u.vende
-        FROM kerkesa k
-        JOIN udhetimet u ON u.id = k.udhetimi_id
-        WHERE k.id = ${kerkesaId} AND k.status = 'ne_pritje'
-      ), pranimi AS (
-        UPDATE kerkesa SET status = 'pranuar', perditesuar_ne = NOW()
-        WHERE id IN (SELECT id FROM kandidat WHERE vende > 0)
-        RETURNING udhetimi_id
-      )
-      UPDATE udhetimet SET vende = vende - 1
-      WHERE id IN (SELECT udhetimi_id FROM pranimi)
-      RETURNING vende
-    `;
-    if (r.length > 0) return { ok: true, vende: Number(r[0].vende) };
+    // Pranimi, zbritja e një vendi dhe njoftimi bëhen në një transaksion
+    // atomik. Vetëm një kërkesë në pritje me vende të lira pranohet, një herë.
+    const [r] = await sql.transaction([
+      sql`
+        WITH kandidat AS (
+          SELECT k.id, k.udhetimi_id, k.udhetari_login, u.vende
+          FROM kerkesa k
+          JOIN udhetimet u ON u.id = k.udhetimi_id
+          WHERE k.id = ${kerkesaId} AND k.status = 'ne_pritje'
+        ), pranimi AS (
+          UPDATE kerkesa SET status = 'pranuar', perditesuar_ne = NOW()
+          WHERE id IN (SELECT id FROM kandidat WHERE vende > 0)
+          RETURNING id, udhetimi_id, udhetari_login
+        ), njoftim AS (
+          INSERT INTO njoftimet (kerkesa_id, marresi_login, lloji)
+          SELECT id, udhetari_login, 'pranuar' FROM pranimi
+          ON CONFLICT (kerkesa_id) DO NOTHING
+          RETURNING id AS njoftim_id
+        ), ulja AS (
+          UPDATE udhetimet SET vende = vende - 1
+          WHERE id IN (SELECT udhetimi_id FROM pranimi)
+          RETURNING vende
+        )
+        SELECT
+          (SELECT vende FROM ulja) AS vende,
+          (SELECT njoftim_id FROM njoftim) AS njoftim_id
+      `,
+    ]);
+    if (r.length > 0 && r[0].vende != null) {
+      return {
+        ok: true,
+        vende: Number(r[0].vende),
+        njoftim_id: r[0].njoftim_id == null ? null : Number(r[0].njoftim_id),
+      };
+    }
 
     // Përsëritja e të njëjtit pranim nuk e ul numrin përsëri.
     if (rows[0].status === "pranuar") return { ok: true, tashme: true };
