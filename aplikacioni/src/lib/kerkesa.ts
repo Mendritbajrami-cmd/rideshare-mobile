@@ -145,37 +145,45 @@ export async function krijoKerkese(
   }
 }
 
+type KerkesaMeUdhetim = Kerkesa & {
+  nisja: string;
+  destinacioni: string;
+  ora: string;
+  shofer_id?: string | null;
+  pronari?: string | null;
+};
+
 export async function merrKerkesatPerShoferin(
   shoferLogin: string
-): Promise<(Kerkesa & { nisja: string; destinacioni: string; ora: string; shofer_id?: string | null; pronari?: string | null })[]> {
+): Promise<KerkesaMeUdhetim[]> {
   const sql = getSql();
   const login = (shoferLogin || "").trim().toLowerCase();
   if (!login) return [];
 
+  // Vetëm kërkesat e udhëtimeve që i përkasin këtij shoferi. Pa rrugë
+  // alternative që kthen të gjitha kërkesat: identiteti i sesionit është
+  // kufiri i vetëm dhe nuk zgjerohet kur pronari nuk përputhet.
   const rows = await sql`
     SELECT k.id, k.udhetimi_id, k.udhetari_login, k.status, k.krijuar_ne, k.perditesuar_ne,
            u.nisja, u.destinacioni, u.ora, u.shofer_id, u.pronari
     FROM kerkesa k
-    LEFT JOIN udhetimet u ON u.id = k.udhetimi_id
+    JOIN udhetimet u ON u.id = k.udhetimi_id
     WHERE LOWER(TRIM(COALESCE(u.shofer_id, ''))) = ${login}
        OR LOWER(TRIM(COALESCE(u.pronari, ''))) = ${login}
     ORDER BY k.krijuar_ne DESC
   `;
-  if (rows.length > 0) return rows as any;
-
-  const all = await sql`
-    SELECT k.id, k.udhetimi_id, k.udhetari_login, k.status, k.krijuar_ne, k.perditesuar_ne,
-           u.nisja, u.destinacioni, u.ora, u.shofer_id, u.pronari
-    FROM kerkesa k
-    LEFT JOIN udhetimet u ON u.id = k.udhetimi_id
-    ORDER BY k.krijuar_ne DESC
-  `;
-  return all as any;
+  return rows as KerkesaMeUdhetim[];
 }
+
+type KerkesaMeLinje = Kerkesa & {
+  nisja: string;
+  destinacioni: string;
+  ora: string;
+};
 
 export async function merrKerkesatPerUdhetarin(
   udhetariLogin: string
-): Promise<(Kerkesa & { nisja: string; destinacioni: string; ora: string })[]> {
+): Promise<KerkesaMeLinje[]> {
   const sql = getSql();
   const rows = await sql`
     SELECT k.id, k.udhetimi_id, k.udhetari_login, k.status, k.krijuar_ne, k.perditesuar_ne,
@@ -185,17 +193,33 @@ export async function merrKerkesatPerUdhetarin(
     WHERE k.udhetari_login = ${udhetariLogin}
     ORDER BY k.krijuar_ne DESC
   `;
-  return rows as any;
+  return rows as KerkesaMeLinje[];
 }
+
+type RezultatiPergjigjes =
+  | { ok: true; tashme?: boolean; vende?: number; njoftim_id?: number | null }
+  | { ok: false; arsyeja: string; status: 403 | 404 | 409 | 500; kod: string };
+
+// Kodi i gabimit që shkon te klienti; statusi HTTP vendoset nga rruga API.
+const gabim = (
+  arsyeja: string,
+  status: 403 | 404 | 409 | 500,
+  kod: string
+): RezultatiPergjigjes => ({ ok: false, arsyeja, status, kod });
+
+// Kyçja e transaksionit për udhëtimin. Të gjitha pranimet/refuzimet e të
+// njëjtit udhëtim kalojnë një nga një, ndaj dy kërkesa për vendin e fundit
+// nuk mund të lexojnë të dyja "vende > 0". Kyçja lirohet në COMMIT/ROLLBACK.
+const kycjaEUdhetimit = (sql: ReturnType<typeof getSql>, udhetimiId: string) =>
+  sql`SELECT pg_advisory_xact_lock(
+        hashtextextended('udhetimi:' || ${udhetimiId}, 0)
+      )`;
 
 export async function pergjigjuKerkeses(
   kerkesaId: number,
   shoferLogin: string,
   vendim: "pranuar" | "refuzuar"
-): Promise<
-  | { ok: true; tashme?: boolean; vende?: number; njoftim_id?: number | null }
-  | { ok: false; arsyeja: string }
-> {
+): Promise<RezultatiPergjigjes> {
   const sql = getSql();
   try {
     const rows = await sql`
@@ -204,20 +228,30 @@ export async function pergjigjuKerkeses(
       LEFT JOIN udhetimet u ON u.id = k.udhetimi_id
       WHERE k.id = ${kerkesaId}
     `;
-    if (rows.length === 0) return { ok: false, arsyeja: "Kërkesa nuk u gjet." };
+    if (rows.length === 0) {
+      return gabim("Kërkesa nuk u gjet.", 404, "KERKESA_NUK_U_GJET");
+    }
 
     // Identiteti vjen nga sesioni; shoferin pronar e njeh udhëtimi.
+    // Pa pronar nuk ka autorizim: nuk lejohet "kushdo" kur fusha mungon.
     const pronari =
       (rows[0].shofer_id as string | null) ?? (rows[0].pronari as string | null);
     const login = (shoferLogin || "").trim().toLowerCase();
-    if (pronari && pronari.trim().toLowerCase() !== login) {
-      return { ok: false, arsyeja: "Vetëm shoferi pronar mund të përgjigjet." };
+    if (!login || !pronari || pronari.trim().toLowerCase() !== login) {
+      return gabim(
+        "Vetëm shoferi pronar mund të përgjigjet.",
+        403,
+        "NUK_JE_PRONAR"
+      );
     }
+
+    const udhetimiId = String(rows[0].udhetimi_id);
 
     if (vendim === "refuzuar") {
       // Refuzimi dhe njoftimi i udhëtarit ruhen në të njëjtin transaksion
-      // atomik. Marrësi merret nga vetë kërkesa, jo nga klijenti.
-      const [r] = await sql.transaction([
+      // atomik. Marrësi merret nga vetë kërkesa, jo nga klienti.
+      const rezultatet = await sql.transaction([
+        kycjaEUdhetimit(sql, udhetimiId),
         sql`
           WITH kandidat AS (
             SELECT k.id, k.udhetari_login
@@ -238,6 +272,7 @@ export async function pergjigjuKerkeses(
             (SELECT njoftim_id FROM njoftim) AS njoftim_id
         `,
       ]);
+      const r = rezultatet[1] ?? [];
       if (r.length > 0 && r[0].kerkesa_id != null) {
         return {
           ok: true,
@@ -245,22 +280,31 @@ export async function pergjigjuKerkeses(
             r[0].njoftim_id == null ? null : Number(r[0].njoftim_id),
         };
       }
-      if (rows[0].status === "refuzuar") return { ok: true, tashme: true };
-      return { ok: false, arsyeja: "Kërkesa është trajtuar tashmë." };
+      // Lexim i ri pas kyçjes: gjendja e vërtetë, jo fotografia e vjetër.
+      const [pas] = await sql`
+        SELECT status FROM kerkesa WHERE id = ${kerkesaId}
+      `;
+      if (pas?.status === "refuzuar") return { ok: true, tashme: true };
+      if (pas?.status === "pranuar") {
+        return gabim("Kërkesa është pranuar tashmë.", 409, "TASHME_PRANUAR");
+      }
+      return gabim("Kërkesa është trajtuar tashmë.", 409, "TASHME_TRAJTUAR");
     }
 
     // Pranimi, zbritja e një vendi dhe njoftimi bëhen në një transaksion
-    // atomik. Vetëm një kërkesë në pritje me vende të lira pranohet, një herë.
-    const [r] = await sql.transaction([
+    // atomik. Kyçja për udhëtimin bën që vetëm një kërkesë ta marrë vendin
+    // e fundit; kërkesa tjetër e gjen `vende = 0` dhe refuzohet nga serveri.
+    const rezultatet = await sql.transaction([
+      kycjaEUdhetimit(sql, udhetimiId),
       sql`
         WITH kandidat AS (
-          SELECT k.id, k.udhetimi_id, k.udhetari_login, u.vende
+          SELECT k.id, k.udhetimi_id, k.udhetari_login
           FROM kerkesa k
           JOIN udhetimet u ON u.id = k.udhetimi_id
-          WHERE k.id = ${kerkesaId} AND k.status = 'ne_pritje'
+          WHERE k.id = ${kerkesaId} AND k.status = 'ne_pritje' AND u.vende > 0
         ), pranimi AS (
           UPDATE kerkesa SET status = 'pranuar', perditesuar_ne = NOW()
-          WHERE id IN (SELECT id FROM kandidat WHERE vende > 0)
+          WHERE id IN (SELECT id FROM kandidat)
           RETURNING id, udhetimi_id, udhetari_login
         ), njoftim AS (
           INSERT INTO njoftimet (kerkesa_id, marresi_login, lloji)
@@ -277,6 +321,7 @@ export async function pergjigjuKerkeses(
           (SELECT njoftim_id FROM njoftim) AS njoftim_id
       `,
     ]);
+    const r = rezultatet[1] ?? [];
     if (r.length > 0 && r[0].vende != null) {
       return {
         ok: true,
@@ -285,19 +330,30 @@ export async function pergjigjuKerkeses(
       };
     }
 
-    // Përsëritja e të njëjtit pranim nuk e ul numrin përsëri.
-    if (rows[0].status === "pranuar") return { ok: true, tashme: true };
-    if (Number(rows[0].vende) <= 0) {
-      return { ok: false, arsyeja: "Nuk ka më vende të lira." };
+    // Nuk u pranua: ose kërkesa ishte pranuar më parë (përsëritje), ose
+    // udhëtimi mbeti pa vende. Lexohet gjendja e re pas kyçjes.
+    const [pas] = await sql`
+      SELECT k.status, u.vende
+      FROM kerkesa k
+      JOIN udhetimet u ON u.id = k.udhetimi_id
+      WHERE k.id = ${kerkesaId}
+    `;
+    if (pas?.status === "pranuar") return { ok: true, tashme: true };
+    if (pas && Number(pas.vende) <= 0) {
+      return gabim("Nuk ka më vende të lira.", 409, "PA_VENDE");
     }
-    return { ok: false, arsyeja: "Kërkesa është trajtuar tashmë." };
+    return gabim("Kërkesa është trajtuar tashmë.", 409, "TASHME_TRAJTUAR");
   } catch (err) {
     const kodi = (err as { code?: string })?.code;
     if (kodi === "23514") {
-      return { ok: false, arsyeja: "Nuk ka më vende të lira." };
+      return gabim("Nuk ka më vende të lira.", 409, "PA_VENDE");
     }
     console.error(err);
-    return { ok: false, arsyeja: "Gabim gjatë përpunimit të kërkesës." };
+    return gabim(
+      "Gabim gjatë përpunimit të kërkesës.",
+      500,
+      "GABIM_SERVERI"
+    );
   }
 }
 

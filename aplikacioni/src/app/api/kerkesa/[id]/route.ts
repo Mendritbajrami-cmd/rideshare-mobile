@@ -19,17 +19,35 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params;
   const kerkesaId = Number(id);
 
+  if (!Number.isInteger(kerkesaId) || kerkesaId <= 0) {
+    return NextResponse.json(
+      { gabim: "ID e kërkesës nuk është e vlefshme.", kod: "ID_PAVLEFSHME" },
+      { status: 400 }
+    );
+  }
+
   const body = await req.json().catch(() => null);
   const vendim = body?.vendim;
 
   if (vendim !== "pranuar" && vendim !== "refuzuar") {
-    return NextResponse.json({ gabim: "Vendim i pavlefshëm." }, { status: 400 });
+    return NextResponse.json(
+      { gabim: "Vendim i pavlefshëm.", kod: "VENDIM_PAVLEFSHEM" },
+      { status: 400 }
+    );
   }
 
   const rez = await pergjigjuKerkeses(kerkesaId, shoferLogin, vendim);
   if (!rez.ok) {
-    return NextResponse.json({ gabim: rez.arsyeja }, { status: 400 });
+    return NextResponse.json(
+      { gabim: rez.arsyeja, kod: rez.kod },
+      { status: rez.status }
+    );
   }
 
-  return NextResponse.json({ sukses: true, vendim });
+  return NextResponse.json({
+    sukses: true,
+    vendim,
+    vende: rez.vende ?? null,
+    tashme: rez.tashme ?? false,
+  });
 }
