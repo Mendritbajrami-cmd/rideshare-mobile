@@ -134,6 +134,10 @@ të tre matjet pas ishin zero.
 
 ## Dorëzimi
 
-- Lidhja e Issue-t, pasi ta hapësh: do të plotësohet pas hapjes së Issue-t.
-- Çfarë korrigjova, nëse kërkoi korrigjim kontrolli: do të plotësohet pas
-  kontrollit automatik.
+- Lidhja e Issue-t, pasi ta hapësh:
+  https://github.com/arbenl/arbenl-mobile-assignments-2026-2027/issues/1315
+- Çfarë korrigjova, nëse kërkoi korrigjim kontrolli: Kontrolli automatik i
+  dorëzimit kaloi 2/2 pa kërkuar korrigjim (raporti u gjet dhe `package.json`
+  me `dev`/`build`). Pas kontrollit të parë në commit-in
+  `c4c9cc0dbd8ebdca6824395b0e102691e72e2e66`, i vetmi ndryshim ishte shtimi i
+  kësaj lidhjeje; u kërkua `rikontrollo` në të njëjtin Issue.
