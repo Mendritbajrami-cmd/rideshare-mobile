@@ -51,7 +51,11 @@ export default async function Detajet({
       <h1>{udhetim.nisja} – {udhetim.destinacioni}</h1>
       <p>Ora: {udhetim.ora}</p>
       <p>Vendtakimi: {udhetim.vendtakimi}</p>
-      <GjendjaUdhetimit idUdhetimi={id} vendeNisje={udhetim.vende} />
+      <GjendjaUdhetimit
+        idUdhetimi={id}
+        vendeNisje={udhetim.vende}
+        hyrjeNisje={!session?.user}
+      />
       <PreferimiButoni idUdhetimi={id} ruajturNisje={ruajturNisje} numriNisje={numriNisje} />
       <hr style={{ margin: "1.5rem 0" }} />
       <ZgjedhVendtakimin />

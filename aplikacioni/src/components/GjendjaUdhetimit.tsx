@@ -46,14 +46,16 @@ function tekstiStatusit(s: Statusi) {
 export function GjendjaUdhetimit({
   idUdhetimi,
   vendeNisje,
+  hyrjeNisje = false,
 }: {
   idUdhetimi: string;
   vendeNisje: number;
+  hyrjeNisje?: boolean;
 }) {
   const [gjendja, setGjendja] = useState<Gjendja | null>(null);
   const [lidhur, setLindhur] = useState(true);
   const [lexuar, setLexuar] = useState(false);
-  const [hyrje, setHyrje] = useState(false);
+  const [hyrje, setHyrje] = useState(hyrjeNisje);
   const [pritje, setPritje] = useState(false);
   const [mesazhi, setMesazhi] = useState("");
   const [njoftim, setNjoftim] = useState("");
