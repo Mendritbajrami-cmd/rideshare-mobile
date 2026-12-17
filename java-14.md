@@ -27,7 +27,7 @@ pm run build kaloi). Vleresimi para publikimit u be manualisht/lokalisht (s'ka w
 
 ## Prova 2 — Demonstrimi publik
 Adresa publike: https://rideshare-mobile-seven.vercel.app/ (Vercel, projekti mendrits-team/rideshare-mobile).
-Commit-i i fundit i publikuar/verifikuar me pare: 83ef45d3a314504b67c226c7de4e06a3d3da6276 (Java 13). Faqja publike u hap dhe kthente 200 (titulli RideShare/lista). Commit-i i Java 14 do te publikohet me push ne main.
+Commit-i i publikuar ne GitHub: 94ee46782d85c5a5dd443f26ef05884aaf00a84e (deg main). Faqja publike https://rideshare-mobile-seven.vercel.app/ u hap dhe ktheu 200 (RideShare/lista). Vercel eshte i lidhur me repo-n dhe deploy-et automatike ndodhin nga GitHub; statusi i deployment-it te ketij commit-i duhet konfirmuar ne Vercel dashboard (akses i kufizuar nga ky mjedis).
 
 Kerkesa/pranimi ne prodh: tentova te riprodhoj rrjedhen (kerkese si udhetar + pranim si shofer) me sesione NextAuth te nënshkruara lokalisht me te njejtin AUTH_SECRET dhe thirrje POST ne prodhim. Rezultati: thirrjet e API-se kthenin 401 (sesion i pavlefshem ne prodhim), qe tregon se sekretet e prodhimit ndryshojne nga mjedisi lokal; nuk bera veprime shkaterruese dhe nuk pretendova sukses pranimi ne prodhim.
 Prova e automatizuar e pranimit u verifikua lokalisht me 3/3 teste + build; baza eshte Neon (e perbashket) dhe i njejti kod do te publikohet ne Vercel. Pajisja e verifikimit: Windows (PC lokal) + Chrome/CLI; kohe rreth 2026-12-17 19:19Z. Mbetet per t'u bere manualisht ne telefon me dy sesione reale GitHub (Arta/Dritoni): kerkese, pranim, rifreskim i te dy pamjeve.
@@ -52,7 +52,12 @@ Variablat e mjedisit (pa vlera): DATABASE_URL, AUTH_SECRET/NEXTAUTH_SECRET, AUTH
 - Testet jane integrim API/DB (jo E2E browser ne prodh); nuk mbulojne ngarkese te larte konkurente pervec rastit te vendit te fundit. Hapi tjeter: test E2E Playwright me dy sesione.
 - Deployment-i i commit-it Java 14 duhet konfirmuar pas push-it (Vercel auto-deploy).
 
+## Dorëzimi
+- Lidhja e Issue-t: (do te shtohet pas krijimit)
+- Kontrolli automatik: (do te shtohet pas krijimit)
+
 ## Përdorimi i AI
 Perdor OpenCode (GPT-5.2) per te shkruar testet (	ests/pranim.test.mjs), skriptin 	est, README dhe kete raport. I verifikova vet: ekzekutova 
 pm run test (3/3 pass), prova e gabimit te perkohshem (deshtoi siç pritej) + rikthim + ritestim, 
 pm run build kaloi, dhe kontrollova qe faqja publike pergjigjet. Nuk perdora te dhena personale.
+
