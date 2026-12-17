@@ -53,11 +53,12 @@ Variablat e mjedisit (pa vlera): DATABASE_URL, AUTH_SECRET/NEXTAUTH_SECRET, AUTH
 - Deployment-i i commit-it Java 14 duhet konfirmuar pas push-it (Vercel auto-deploy).
 
 ## Dorëzimi
-- Lidhja e Issue-t: (do te shtohet pas krijimit)
-- Kontrolli automatik: (do te shtohet pas krijimit)
+- Lidhja e Issue-t: https://github.com/arbenl/arbenl-mobile-assignments-2026-2027/issues/1317
+- Kontrolli automatik: 2/2 kontrolle teknike kaluan (commit `5cbbd985e66f7c248a9f75987b8173e04fa80d03`).
 
 ## Përdorimi i AI
 Perdor OpenCode (GPT-5.2) per te shkruar testet (	ests/pranim.test.mjs), skriptin 	est, README dhe kete raport. I verifikova vet: ekzekutova 
 pm run test (3/3 pass), prova e gabimit te perkohshem (deshtoi siç pritej) + rikthim + ritestim, 
 pm run build kaloi, dhe kontrollova qe faqja publike pergjigjet. Nuk perdora te dhena personale.
+
 
